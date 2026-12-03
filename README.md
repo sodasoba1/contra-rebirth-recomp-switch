@@ -1,6 +1,6 @@
-# ContraNX - Contra ReBirth for Nintendo Switch (native recompilation)
+# Contra RBnx - Contra ReBirth for Nintendo Switch (native recompilation)
 
-ContraNX runs **Contra ReBirth** (WiiWare, NTSC-U, title `WKTE`) natively on a Nintendo Switch as a homebrew
+Contra RBnx runs **Contra ReBirth** (WiiWare, NTSC-U, title `WKTE`) natively on a Nintendo Switch as a homebrew
 `.nro`. It is a fork of [darkuni/contra-rebirth-recomp](https://github.com/darkuni/contra-rebirth-recomp), a
 **static recompilation** of the game: the Wii's PowerPC executable is translated ahead of time into C++, and a
 small runtime stands in for the Wii hardware, IOS and the audio DSP. There is no emulator in the loop; the
@@ -112,12 +112,12 @@ packed differently).
 
 ## Installing and playing
 
-1. Download `ContraNX-<version>.zip` from [Releases](https://github.com/sodasoba1/contra-rebirth-recomp-switch/releases).
-2. Copy its `switch` folder to the root of the SD card, so you have `sdmc:/switch/ContraNX/contrarebirth.nro`.
-3. Put your WAD in the same folder: `sdmc:/switch/ContraNX/<any name>.wad`.
-4. Start **ContraNX** from the homebrew menu. Starting the homebrew menu through a game (hold R while starting a
+1. Download `ContraRBnx-<version>.zip` from [Releases](https://github.com/sodasoba1/contra-rebirth-recomp-switch/releases).
+2. Copy its `switch` folder to the root of the SD card, so you have `sdmc:/switch/ContraRBnx/contrarebirth.nro`.
+3. Put your WAD in the same folder: `sdmc:/switch/ContraRBnx/<any name>.wad`.
+4. Start **Contra RBnx** from the homebrew menu. Starting the homebrew menu through a game (hold R while starting a
    game) is recommended: that gives the game the full memory and CPU.
-5. The first start unpacks the WAD into `sdmc:/switch/ContraNX/game` (about a minute, with a progress bar).
+5. The first start unpacks the WAD into `sdmc:/switch/ContraRBnx/game` (about a minute, with a progress bar).
    After that the WAD isn't needed any more.
 
 Files next to the `.nro`:
@@ -183,7 +183,7 @@ Everything is in both menus and in `contrarebirth.ini`.
 ## Building
 
 GitHub Actions builds the `.nro` on every push to `main` (`.github/workflows/build-switch.yml`, download from the
-run's Artifacts); pushing a tag such as `v0.5.0` also publishes `ContraNX-0.5.0.zip` as a release. Locally, with
+run's Artifacts); pushing a tag such as `v0.5.0` also publishes `ContraRBnx-0.5.0.zip` as a release. Locally, with
 Docker (Windows: in WSL):
 
 ```sh

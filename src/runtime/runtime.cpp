@@ -372,8 +372,8 @@ static void dump_mmio_summary() {
 }
 
 static std::string exe_path(const char* argv0) {
-    if (argv0 && *argv0) return argv0;          // sdmc:/switch/ContraNX/contrarebirth.nro from hbmenu
-    return "sdmc:/switch/ContraNX/contrarebirth.nro";
+    if (argv0 && *argv0) return argv0;          // sdmc:/switch/ContraRBnx/contrarebirth.nro from hbmenu
+    return "sdmc:/switch/ContraRBnx/contrarebirth.nro";
 }
 
 #include "game_setup.h"
@@ -419,7 +419,7 @@ static int app_main(int argc, char** argv) {
             else {
                 std::string msg = r < 0 ? "Could not set up the game from " + used + ":\n" + err
                     : std::string("Game files not found.\n\nCopy your own " GAME_SETUP_WHAT " to\n" + exedir +
-                                  "\n(the folder with " GAME_EXE ".nro) and start ContraNX again.\nIt is unpacked once, on the first start.");
+                                  "\n(the folder with " GAME_EXE ".nro) and start Contra RBnx again.\nIt is unpacked once, on the first start.");
                 fprintf(stderr, "%s\n", msg.c_str());
                 switch_error(msg.c_str());
                 return 1;

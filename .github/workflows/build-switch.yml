@@ -1,7 +1,7 @@
 name: Build Switch
 
 # Builds the Nintendo Switch homebrew (contrarebirth.nro) in devkitPro's devkitA64 container and zips it
-# in the SD card layout (switch/ContraNX/contrarebirth.nro).
+# in the SD card layout (switch/ContraRBnx/contrarebirth.nro).
 #   - every push to main: the zip is attached to the run as an artifact
 #   - a pushed tag v* (e.g. v0.5.0), or "Run workflow" with a tag filled in: the zip is published as a GitHub Release
 on:
@@ -35,7 +35,7 @@ jobs:
           if [[ -n "$T" ]]; then V="${T#v}"; else V="dev-${GITHUB_SHA::7}"; fi
           echo "TAG=$T" >> "$GITHUB_ENV"
           echo "VERSION=$V" >> "$GITHUB_ENV"
-          echo "ZIP=ContraNX-$V.zip" >> "$GITHUB_ENV"
+          echo "ZIP=ContraRBnx-$V.zip" >> "$GITHUB_ENV"
 
       - name: Portlibs (SDL2, mesa)
         run: dkp-pacman -Sy --needed --noconfirm switch-sdl2 switch-mesa switch-libdrm_nouveau
@@ -45,16 +45,16 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build-nx -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release \
-                -DNRO_NAME="ContraNX" -DNRO_AUTHOR="SodaSoba1" -DNRO_VERSION="$VERSION" -DNRO_ICON=$PWD/icon.jpg
+                -DNRO_NAME="Contra RBnx" -DNRO_AUTHOR="SodaSoba1" -DNRO_VERSION="$VERSION" -DNRO_ICON=$PWD/icon.jpg
           cmake --build build-nx -j3
 
       - name: Package
         shell: bash
         run: |
-          mkdir -p pkg/switch/ContraNX
-          cp src/build-nx/contrarebirth.nro pkg/switch/ContraNX/
-          sed "s/@VERSION@/$VERSION/" dist/README-switch.txt > pkg/switch/ContraNX/README.txt
-          cp LICENSE THIRD_PARTY_NOTICES.md src/runtime/ipl-font-licenses.txt pkg/switch/ContraNX/
+          mkdir -p pkg/switch/ContraRBnx
+          cp src/build-nx/contrarebirth.nro pkg/switch/ContraRBnx/
+          sed "s/@VERSION@/$VERSION/" dist/README-switch.txt > pkg/switch/ContraRBnx/README.txt
+          cp LICENSE THIRD_PARTY_NOTICES.md src/runtime/ipl-font-licenses.txt pkg/switch/ContraRBnx/
           (cd pkg && cmake -E tar cf "../$ZIP" --format=zip switch)
           ls -l "$ZIP"
 
@@ -68,6 +68,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: ContraNX ${{ env.TAG }}
+          name: Contra RBnx ${{ env.TAG }}
           files: ${{ env.ZIP }}
           generate_release_notes: true

@@ -96,7 +96,7 @@ void config_save() {
     FILE* w = fopen(g_ini_path.c_str(), "w");
     if (!w) return;
     fprintf(w,
-        "; " GAME_NAME " (ContraNX) settings. Also editable in-game (menu button, + and - by default) or before the\n"
+        "; " GAME_NAME " (Contra RBnx) settings. Also editable in-game (menu button, + and - by default) or before the\n"
         "; game starts: hold L or ZL while launching it from the homebrew menu.\n\n"
         "; Internal rendering resolution: 1 = original 640x528, 2 = 1280x1056, 3 = 1920x1584\n"
         "resolution_scale = %d\n"
