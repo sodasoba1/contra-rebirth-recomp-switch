@@ -44,5 +44,10 @@ DSPCheckMailFromDSP
 DSPSendMailToDSP
 DSPAssertTask
 SCGetAspectRatio
+SCGetLanguage            # language/region from contrarebirth.ini + title ID (no SYSCONF/setting.txt)
+SCGetProductArea
+SCGetProductGameRegion
 # IPL ROM (system fonts)
 __OSReadROM
+# GX: draw-done wait relaxed by gpu_frames_ahead (CPU/GX thread overlap)
+GXDrawDone

@@ -69,17 +69,8 @@ retargeted to this WiiWare title.
   pixel format is Z24 (EFB depth is a texture, resolved with MSAA), format conversion pass.
   Contra's own padded-copy path for larger texture declarations is kept.
 
-## Build / run (Linux headless)
+## Build (Switch, ported from sodasoba1/gradius-rebirth-recomp)
     python3 tools/prepare_wad.py Contra_ReBirth_NTSC-U.wad game
     cd src && python3 recomp.py ../game/main.dol ../config/symbols.txt gen 300
-    cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ && ninja -C build
-    SHOT_EVERY=150 SHOT_DIR=shots TIMEOUT=120 VI_HZ=240 ./build/contrarebirth ../game
-  Scripted input: AUTOPRESS="A@900-906,PLUS@1300-1306,2@1400-1406" (VI counts).
-  Windows: cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=mingw.cmake -DSDL2_DIR=<SDL2>/x86_64-w64-mingw32
-  then ninja -C build-win -j1 (see README.md).
-
-## Next
-1. Real-time play test of the Windows build (input mapping for sideways remote: 1 = shoot, 2 = jump).
-2. Audio: listen to BGM and SFX. The game logs "copy to nand <name>.brstm" for each stream at boot - confirm where those land and that streaming reads them back.
-3. Widescreen: present the 4:3 game area without pillarbox or stretch the 16:9 output.
-4. Glitch strip at the right edge on the first Stage 1 frame (pad texture edge / filtering).
+    cmake -S . -B build-nx -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake && ninja -C build-nx   (Switch .nro)
+    (The upstream Linux headless / Windows builds were removed in this fork.)

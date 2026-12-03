@@ -5,6 +5,8 @@
 #define GAME_NAME        "Contra ReBirth"
 #define GAME_EXE         "contrarebirth"
 #define GAME_INI         "contrarebirth.ini"
+#define GAME_VERSION_TEXT "Contra ReBirth (USA, WiiWare, WKTE, v1)"
+#define GAME_DOL_SHA1    "825fb4ec04335500ca9e172d05b2e593c5ab7dc9"   // main.dol the code in gen/ was made from
 
 #define G_AX_RESUME_CB          0x8017CE30u   // AX DSP-frame-done callback (fn_8030800C in the Chocobo's Dungeon recomp this was ported from)
 #define G_DECREMENTER_CB        0x80155950u   // DecrementerExceptionCallback

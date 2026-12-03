@@ -30,6 +30,7 @@
   X(PFNGLDRAWELEMENTSPROC, glDrawElements) \
   X(PFNGLENABLEPROC, glEnable) \
   X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray) \
+  X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray) \
   X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer) \
   X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) \
   X(PFNGLFRONTFACEPROC, glFrontFace) \
@@ -55,6 +56,7 @@
   X(PFNGLTEXPARAMETERIPROC, glTexParameteri) \
   X(PFNGLUNIFORM1IVPROC, glUniform1iv) \
   X(PFNGLUNIFORM2FPROC, glUniform2f) \
+  X(PFNGLUNIFORM1FPROC, glUniform1f) \
   X(PFNGLUNIFORM4FVPROC, glUniform4fv) \
   X(PFNGLUSEPROGRAMPROC, glUseProgram) \
   X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer) \
@@ -78,6 +80,16 @@
   X(PFNGLUNIFORM4FPROC, glUniform4f) \
   X(PFNGLDELETERENDERBUFFERSPROC, glDeleteRenderbuffers) \
   X(PFNGLGETSTRINGIPROC, glGetStringi) \
+  X(PFNGLISTEXTUREPROC, glIsTexture) \
+  X(PFNGLDELETETEXTURESPROC, glDeleteTextures) \
+  X(PFNGLISENABLEDPROC, glIsEnabled) \
+  X(PFNGLGETBOOLEANVPROC, glGetBooleanv) \
+  X(PFNGLBLENDFUNCSEPARATEPROC, glBlendFuncSeparate) \
+  X(PFNGLBLENDEQUATIONSEPARATEPROC, glBlendEquationSeparate) \
+  X(PFNGLMAPBUFFERRANGEPROC, glMapBufferRange) \
+  X(PFNGLUNMAPBUFFERPROC, glUnmapBuffer) \
+  X(PFNGLBUFFERSUBDATAPROC, glBufferSubData) \
+  X(PFNGLDRAWELEMENTSBASEVERTEXPROC, glDrawElementsBaseVertex) \
 
 #define GL_DECLARE(t, n) extern t p_##n;
 GL_FUNCS(GL_DECLARE)
@@ -109,6 +121,7 @@ GL_FUNCS(GL_DECLARE)
 #define glDrawElements p_glDrawElements
 #define glEnable p_glEnable
 #define glEnableVertexAttribArray p_glEnableVertexAttribArray
+#define glDisableVertexAttribArray p_glDisableVertexAttribArray
 #define glFramebufferRenderbuffer p_glFramebufferRenderbuffer
 #define glFramebufferTexture2D p_glFramebufferTexture2D
 #define glFrontFace p_glFrontFace
@@ -134,6 +147,7 @@ GL_FUNCS(GL_DECLARE)
 #define glTexParameteri p_glTexParameteri
 #define glUniform1iv p_glUniform1iv
 #define glUniform2f p_glUniform2f
+#define glUniform1f p_glUniform1f
 #define glUniform4fv p_glUniform4fv
 #define glUseProgram p_glUseProgram
 #define glVertexAttribPointer p_glVertexAttribPointer
@@ -157,4 +171,15 @@ GL_FUNCS(GL_DECLARE)
 #define glUniform4f p_glUniform4f
 #define glDeleteRenderbuffers p_glDeleteRenderbuffers
 #define glGetStringi p_glGetStringi
+#define glIsTexture p_glIsTexture
+#define glDeleteTextures p_glDeleteTextures
+#define glIsEnabled p_glIsEnabled
+#define glGetBooleanv p_glGetBooleanv
+#define glBlendFuncSeparate p_glBlendFuncSeparate
+#define glBlendEquationSeparate p_glBlendEquationSeparate
+#define glMapBufferRange p_glMapBufferRange
+extern PFNGLBUFFERSTORAGEPROC p_glBufferStorage;   // optional, may be null (glad.cpp)
+#define glUnmapBuffer p_glUnmapBuffer
+#define glBufferSubData p_glBufferSubData
+#define glDrawElementsBaseVertex p_glDrawElementsBaseVertex
 bool gl_load(void* (*getproc)(const char*));

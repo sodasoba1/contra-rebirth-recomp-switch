@@ -15,42 +15,19 @@
 #include <string>
 #include <csignal>
 #include <algorithm>
-#ifdef _WIN32
-#include <windows.h>
-#include <mmsystem.h>
-#else
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
+#include <exception>
+#include "switch_sys.h"
 
 static void dump_mmio_summary();
 static void dump_ring();
 FILE* g_log = stderr;
+int g_log_level = 2;
 #define LOG g_log
 static std::chrono::steady_clock::time_point T0;
 
 // ---------------------------------------------------------------- memory
-static void map_rw(uint32_t addr, uint32_t size) {
-#ifdef _WIN32
-    if (!VirtualAlloc(MEM + addr, size, MEM_COMMIT, PAGE_READWRITE)) { fprintf(stderr, "commit failed %08X\n", addr); exit(1); }
-#else
-    if (mprotect(MEM + addr, size, PROT_READ | PROT_WRITE)) { perror("mprotect"); exit(1); }
-#endif
-}
 static void reserve_guest() {
-#ifdef _WIN32
-    void* p = VirtualAlloc(MEM, 0x100000000ull, MEM_RESERVE, PAGE_NOACCESS);
-    if (p != MEM) {
-        MessageBoxA(nullptr, "Could not reserve the emulated Wii memory (4 GB of address space at a fixed location).", GAME_NAME, MB_ICONERROR);
-        exit(1);
-    }
-#else
-    void* p = mmap(MEM, 0x100000000ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-    if (p != MEM) { fprintf(stderr, "cannot reserve 4 GiB at %llx\n", GUEST_BASE); exit(1); }
-#endif
-    map_rw(0x80000000u, 0x01800000u);   // MEM1 24 MiB
-    map_rw(0x90000000u, 0x04000000u);   // MEM2 64 MiB
-    map_rw(0xE0000000u, 0x00010000u);   // locked L1 cache
+    if (!switch_reserve_guest()) { switch_error("Could not map the emulated Wii memory (see contrarebirth.log)."); switch_quit(1); }
 }
 
 static std::vector<uint8_t> readfile(const char* p) {
@@ -62,8 +39,23 @@ static std::vector<uint8_t> readfile(const char* p) {
 }
 static uint32_t be32(const uint8_t* p) { return (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]; }
 
+std::string sha1_hex(const uint8_t* d, size_t n);   // game_setup.cpp
 static uint32_t load_dol(const char* path) {
     auto d = readfile(path);
+#ifdef GAME_DOL_SHA1
+    {   // gen/ has this build's addresses baked in: any other DOL (other region/revision) crashes early
+        std::string got = sha1_hex(d.data(), d.size());
+        fprintf(LOG, "[dol] %zu bytes sha1 %s\n", d.size(), got.c_str());
+        if (got != GAME_DOL_SHA1 && !getenv("ANY_DOL")) {
+            std::string msg = std::string("This copy of the game is a different version than the one this port was made from.\n\n"
+                "Needed: " GAME_VERSION_TEXT "\n  main.dol sha1 " GAME_DOL_SHA1 "\nFound:  main.dol sha1 ") + got +
+                "\n\nUse the matching WAD (delete the game folder so it is unpacked again).";
+            fprintf(stderr, "%s\n", msg.c_str());
+            switch_error(msg.c_str());
+            switch_quit(1);
+        }
+    }
+#endif
     for (int i = 0; i < 18; i++) {
         uint32_t off = be32(&d[i * 4]), addr = be32(&d[0x48 + i * 4]), sz = be32(&d[0x90 + i * 4]);
         if (sz) memcpy(MEM + addr, &d[off], sz);
@@ -136,6 +128,24 @@ uint32_t mmio_read(uint32_t a, int size) {
     if (a >= 0xCD006800u && a < 0xCD006840u && ((a - 0xCD006800u) % 0x14) == 0x10) v = 0;
     return v;
 }
+// slow paths of R8..W64 (ppc.h): addresses >= 0xC0000000
+uint32_t mem_read_slow(uint32_t a, int size) {
+    if (is_mmio(a)) return mmio_read(a, size);
+    const uint8_t* p = MEM + xl(a);
+    if (size == 1) return *p;
+    if (size == 2) { uint16_t v; memcpy(&v, p, 2); return __builtin_bswap16(v); }
+    uint32_t v; memcpy(&v, p, 4); return __builtin_bswap32(v);
+}
+uint64_t mem_read64_slow(uint32_t a) { uint64_t v; memcpy(&v, MEM + xl(a), 8); return __builtin_bswap64(v); }
+void mem_write_slow(uint32_t a, uint32_t v, int size) {
+    if ((a & 0xFFFFFFF0u) == 0xCC008000u) { fifo_write(v, size); return; }   // GX FIFO: one call, not two
+    if (is_mmio(a)) { mmio_write(a, v, size); return; }
+    uint8_t* p = MEM + xl(a);
+    if (size == 1) *p = (uint8_t)v;
+    else if (size == 2) { uint16_t x = __builtin_bswap16((uint16_t)v); memcpy(p, &x, 2); }
+    else { uint32_t x = __builtin_bswap32(v); memcpy(p, &x, 4); }
+}
+void mem_write64_slow(uint32_t a, uint64_t v) { v = __builtin_bswap64(v); memcpy(MEM + xl(a), &v, 8); }
 void mmio_write(uint32_t a, uint32_t v, int size) {
     if ((a & 0xFFFFFFF0u) == 0xCC008000u) { fifo_write(v, size); return; }
     std::lock_guard<std::recursive_mutex> g(g_mmio_mx);
@@ -239,6 +249,21 @@ void sc(Ctx* c, uint32_t pc) { (void)c; (void)pc; }
 void unimpl(Ctx* c, uint32_t pc, const char* what) {
     fprintf(LOG, "[unimpl] %s at %08X lr=%08X\n", what, pc, c->lr);
 }
+#ifdef PPC_CR_CHECK
+// CR-check build (RECOMP_CR_CHECK=1 recomp + -DPPC_CR_CHECK): a branch read a CR bit whose store crlive.py
+// dropped, i.e. a liveness bug. Each place is logged once (up to 64); the game keeps running.
+void cr_poison_hit(uint32_t pc, int bit) {
+    static std::mutex mx;
+    static uint32_t seen[64];
+    static int n = 0;
+    std::lock_guard<std::mutex> g(mx);
+    for (int i = 0; i < n; i++) if (seen[i] == pc) return;
+    if (n == 64) return;
+    seen[n++] = pc;
+    fprintf(LOG, "[crcheck] read of dropped CR bit %d at %08X (last traced call %08X)\n", bit, pc, g_call_ring[(g_call_ring_i - 1) & 63]);
+    fflush(LOG);
+}
+#endif
 
 // ---------------------------------------------------------------- dispatch / trace
 static const FnEntry* find_fn(uint32_t a) {
@@ -257,9 +282,30 @@ static const FnEntry* containing(uint32_t a) {
     }
     return lo ? &FN_TABLE[lo - 1] : nullptr;
 }
-GuestFn lookup(uint32_t t) { auto e = find_fn(t); return e ? e->fn : nullptr; }
+// Indirect calls (bctrl: ~3,400 sites) index a dense table, one slot per 4 bytes from the first to
+// the last function (~570k slots, ~4.4 MiB), instead of binary-searching FN_TABLE (~13 probes).
+// Filled once before the game starts; until then (and for odd targets) the binary search is used.
+static GuestFn* g_fn_dense = nullptr;
+static uint32_t g_fn_lo = 0, g_fn_n = 0;
+static void fn_index_init() {
+    if (!FN_COUNT) return;
+    uint32_t lo = FN_TABLE[0].addr, n = ((FN_TABLE[FN_COUNT - 1].addr - lo) >> 2) + 1;
+    GuestFn* t = (GuestFn*)calloc(n, sizeof(GuestFn));
+    if (!t) { fprintf(LOG, "[dispatch] no memory for the call index (%u slots); using binary search\n", n); return; }
+    for (unsigned i = 0; i < FN_COUNT; i++) t[(FN_TABLE[i].addr - lo) >> 2] = FN_TABLE[i].fn;
+    g_fn_dense = t; g_fn_lo = lo; g_fn_n = n;
+}
+static inline GuestFn fast_fn(uint32_t t) {
+    uint32_t i = (t - g_fn_lo) >> 2;
+    return (i < g_fn_n && !(t & 3)) ? g_fn_dense[i] : nullptr;
+}
+GuestFn lookup(uint32_t t) {
+    if (GuestFn f = fast_fn(t)) return f;
+    auto e = find_fn(t); return e ? e->fn : nullptr;
+}
 
 void dispatch(Ctx* c, uint32_t t) {
+    if (GuestFn f = fast_fn(t)) { f(c); return; }
     auto e = find_fn(t);
     if (!e) {
         auto k = containing(t);
@@ -275,11 +321,12 @@ std::atomic<int> g_irq_pending{0};
 static std::unordered_map<uint32_t, uint32_t> stub_counts;
 static const FnEntry* find_fn(uint32_t a);
 void stub_log(uint32_t a) {
-    if (++stub_counts[a] <= 2) { auto e = find_fn(a); fprintf(LOG, "[stub] %08X %s\n", a, e ? e->name : "?"); }
+    if (LOG_FULL && ++stub_counts[a] <= 2) { auto e = find_fn(a); fprintf(LOG, "[stub] %08X %s\n", a, e ? e->name : "?"); }
 }
 static std::unordered_map<uint32_t, uint32_t> trace_counts;
 static unsigned long trace_seq = 0;
-static uint32_t ring[64]; static unsigned ring_i = 0;
+uint32_t g_call_ring[64]; unsigned g_call_ring_i = 0;   // TRACE_CALL (ppc.h) writes these inline
+static uint32_t (&ring)[64] = g_call_ring; static unsigned& ring_i = g_call_ring_i;
 static void dump_ring() {
     fprintf(LOG, "--- last traced calls (oldest first) ---\n");
     for (unsigned k = 0; k < 64; k++) {
@@ -289,6 +336,7 @@ static void dump_ring() {
         fprintf(LOG, "  %08X %s\n", a, e ? e->name : "?");
     }
 }
+void log_guest_ring() { dump_ring(); }   // crash handler (switch_sys.cpp)
 void trace_call(uint32_t a) {
     ring[ring_i++ & 63] = a;
     static bool tracing = getenv("TRACE") != nullptr;
@@ -301,61 +349,13 @@ void trace_call(uint32_t a) {
     }
 }
 
-#ifndef _WIN32
-static void prof_dump();
-#endif
 static void on_signal(int sig) {
-#ifndef _WIN32
-    if (getenv("PROFILE")) prof_dump();
-#endif
+    // _Exit would return to hbloader while the other host threads still run in our (unloaded) code
     fprintf(LOG, "\n*** signal %d\n", sig);
     extern void thread_status(); thread_status();
-    extern uint64_t g_vi_count; fprintf(LOG, "[status] VI retraces %llu\n", (unsigned long long)g_vi_count);
     dump_ring();
-    dump_mmio_summary();
-    fflush(LOG);
-    _Exit(3);
+    switch_quit(3);
 }
-#ifndef _WIN32
-#include <execinfo.h>
-#include <sys/time.h>
-#include <ucontext.h>
-// PROFILE=file: sample the program counter 1000x/s (all threads), write raw addresses on exit
-static uint64_t g_prof_buf[1 << 20];
-static std::atomic<uint32_t> g_prof_n{0};
-static void on_prof(int, siginfo_t*, void* uc) {
-    uint32_t i = g_prof_n.fetch_add(1);
-    if (i < (1u << 20)) g_prof_buf[i] = (uint64_t)((ucontext_t*)uc)->uc_mcontext.gregs[REG_RIP];
-}
-static void prof_dump() {
-    const char* f = getenv("PROFILE");
-    FILE* o = fopen(f, "w");
-    if (!o) return;
-    uint32_t n = std::min<uint32_t>(g_prof_n.load(), 1u << 20);
-    extern char __executable_start;
-    fprintf(o, "base %llx\n", (unsigned long long)(uintptr_t)&__executable_start);
-    for (uint32_t i = 0; i < n; i++) fprintf(o, "%llx\n", (unsigned long long)g_prof_buf[i]);
-    fclose(o);
-}
-static void prof_start() {
-    if (!getenv("PROFILE")) return;
-    struct sigaction sa = {}; sa.sa_sigaction = on_prof; sa.sa_flags = SA_SIGINFO | SA_RESTART;
-    sigaction(SIGPROF, &sa, nullptr);
-    itimerval tv = {{0, 1000}, {0, 1000}};
-    setitimer(ITIMER_PROF, &tv, nullptr);
-    atexit(prof_dump);
-}
-static void on_segv(int sig, siginfo_t* si, void*) {
-    uintptr_t fa = (uintptr_t)si->si_addr;
-    if (fa >= (uintptr_t)MEM && fa < (uintptr_t)MEM + 0x100000000ull)
-        fprintf(LOG, "\n*** guest fault at %08X\n", (uint32_t)(fa - (uintptr_t)MEM));
-    else
-        fprintf(LOG, "\n*** host fault at %p\n", si->si_addr);
-    dump_ring();
-    void* bt[32]; int n = backtrace(bt, 32); backtrace_symbols_fd(bt, n, 2);
-    (void)sig; fflush(LOG); _Exit(3);
-}
-#endif
 
 static void dump_mmio_summary();
 static void dump_mmio() { dump_mmio_summary(); }
@@ -372,16 +372,8 @@ static void dump_mmio_summary() {
 }
 
 static std::string exe_path(const char* argv0) {
-#ifdef _WIN32
-    char buf[4096];
-    DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
-    if (n > 0 && n < sizeof buf) return std::string(buf, n);
-#else
-    char buf[4096];
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-    if (n > 0) return std::string(buf, n);
-#endif
-    return argv0 ? argv0 : "";
+    if (argv0 && *argv0) return argv0;          // sdmc:/switch/ContraNX/contrarebirth.nro from hbmenu
+    return "sdmc:/switch/ContraNX/contrarebirth.nro";
 }
 
 #include "game_setup.h"
@@ -391,11 +383,20 @@ static std::string exe_path(const char* argv0) {
 #ifndef GAME_SETUP_WHAT
 #define GAME_SETUP_WHAT "Contra ReBirth WAD"
 #endif
-int main(int argc, char** argv) {
+static int app_main(int argc, char** argv) {
     // game data: argument, or a "game" folder next to / above the executable holding
     // main.dol, tmd.bin, ticket.bin and content/<index>.app (see tools/prepare_wad.py)
     std::string exe = exe_path(argv[0]);
     std::string exedir = exe.substr(0, exe.find_last_of("/\\") + 1);
+    config_load(exe.c_str());   // first: log_level decides whether contrarebirth.log is written
+    g_log_level = g_cfg.log_level;
+    {   // stderr (and the log) to contrarebirth.log next to the .nro; with log_level 0 stderr goes nowhere
+        std::string lp = exedir + GAME_EXE ".log";
+        if (g_log_level > 0 && freopen(lp.c_str(), "w", stderr)) setvbuf(stderr, nullptr, _IOLBF, 4096);
+        g_log = stderr;
+        config_log();
+        if (argc < 2) switch_status("Loading...");
+    }
     std::string rootstr;
     if (argc > 1) rootstr = argv[1];
     else {
@@ -412,64 +413,58 @@ int main(int argc, char** argv) {
         if (!found) {
             // first start: make the game folder from the player's own WAD / disc image next to the exe
             std::string err, used;
+            switch_status("First start: unpacking your WAD.\nThis only happens once and takes about a minute.");
             int r = game_setup_auto(exedir, exedir + "game", GAME_SETUP_DISC != 0, err, used);
             if (r > 0) { rootstr = exedir + "game"; fprintf(stderr, "[setup] done\n"); }
             else {
                 std::string msg = r < 0 ? "Could not set up the game from " + used + ":\n" + err
-                    : std::string("Game files not found.\n\nPut your own " GAME_SETUP_WHAT " in the same folder as " GAME_EXE
-                                  ".exe and start it again: the game folder is made from it on the first start.\n\n"
-                                  "(Or start it as: " GAME_EXE ".exe <path to game folder>)");
+                    : std::string("Game files not found.\n\nCopy your own " GAME_SETUP_WHAT " to\n" + exedir +
+                                  "\n(the folder with " GAME_EXE ".nro) and start ContraNX again.\nIt is unpacked once, on the first start.");
                 fprintf(stderr, "%s\n", msg.c_str());
-#ifdef _WIN32
-                MessageBoxA(nullptr, msg.c_str(), GAME_NAME, MB_ICONERROR);
-#endif
+                switch_error(msg.c_str());
                 return 1;
             }
         }
     }
     const char* root = rootstr.c_str();
-#ifdef _WIN32
-    {   // log to <game>.log next to the exe (falls back to %TEMP%); the console only gets a few lines
-        std::string lp = exedir + GAME_EXE ".log";
-        FILE* lf = fopen(lp.c_str(), "w");
-        if (!lf) { const char* tmp = getenv("TEMP"); if (tmp) { lp = std::string(tmp) + "\\" GAME_EXE ".log"; lf = fopen(lp.c_str(), "w"); } }
-        if (lf) { setvbuf(lf, nullptr, _IOLBF, 4096); g_log = lf; fprintf(stderr, "log: %s\n", lp.c_str()); }
-        HANDLE in = GetStdHandle(STD_INPUT_HANDLE);   // QuickEdit selection in the console would block log writes
-        DWORD mode = 0;
-        if (in != INVALID_HANDLE_VALUE && GetConsoleMode(in, &mode))
-            SetConsoleMode(in, (mode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS);
-    }
-#endif
+    std::set_terminate([] {   // log uncaught C++ exceptions (no debugger on the console)
+        if (auto e = std::current_exception()) {
+            try { std::rethrow_exception(e); }
+            catch (const std::exception& x) { fprintf(LOG, "\n*** uncaught exception: %s\n", x.what()); }
+            catch (...) { fprintf(LOG, "\n*** uncaught exception\n"); }
+        }
+        dump_ring();
+        switch_quit(3);
+    });
     T0 = std::chrono::steady_clock::now();
-    config_load(exe.c_str());
+    switch_boot_menu();
     reserve_guest();
-    if (!title_init(root)) { fprintf(stderr, "no tmd.bin in %s\n", root); return 1; }
+    if (!title_init(root)) {
+        fprintf(stderr, "no tmd.bin in %s\n", root);
+        switch_error((std::string("No tmd.bin in ") + root).c_str());
+        return 1;
+    }
     uint32_t entry = load_dol((std::string(root) + "/main.dol").c_str());
     low_mem();
     extern void nand_init(const char*); nand_init(root);
     signal(SIGABRT, on_signal);
-#ifndef _WIN32
-    signal(SIGALRM, on_signal);
-    alarm(getenv("TIMEOUT") ? atoi(getenv("TIMEOUT")) : 15);
-#endif
-#ifndef _WIN32
-    struct sigaction sa = {}; sa.sa_sigaction = on_segv; sa.sa_flags = SA_SIGINFO;
-    sigaction(SIGSEGV, &sa, nullptr); sigaction(SIGBUS, &sa, nullptr);
-#endif
     atexit(dump_mmio);
-#ifndef _WIN32
-    prof_start();
-#endif
     static Ctx ctx;
     memset(&ctx, 0, sizeof ctx);
     ctx.msr = 0x00002032;
-#ifdef _WIN32
-    timeBeginPeriod(1);   // 1 ms scheduler granularity for condition-variable waits (alarms)
-#endif
+    fn_index_init();
     threads_init_main(&ctx);
     extern void devices_start(); devices_start();
     fprintf(LOG, "entry %08X\n", entry);
     dispatch(&ctx, entry);
     fprintf(LOG, "__start returned\n");
+    switch_quit(0);
     return 0;
+}
+
+int main(int argc, char** argv) {
+    // exit() (OSPanic, dispatch miss, file errors) would return to hbloader while emulation
+    // threads still run in the unloaded .nro -> Instruction Abort; end the process instead
+    std::atexit([] { switch_quit(-1); });
+    return switch_run_main(app_main, argc, argv);   // 4 MiB stack: recompiled calls nest on the host stack
 }

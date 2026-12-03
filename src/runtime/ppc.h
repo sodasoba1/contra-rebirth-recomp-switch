@@ -16,12 +16,23 @@ struct Ctx {
     uint32_t fpscr;
     uint32_t msr;
     uint32_t spr[1024];
+    uint32_t cr_poison;   // PPC_CR_CHECK builds only: CR bits whose store recomp.py dropped (crlive.py)
 };
 
-// 4 GiB reservation at a fixed host address; guest address == offset. A constant base
-// lets the compiler fold it into addressing instead of reloading a global after every store.
-#define GUEST_BASE 0x10000000000ull
-#define MEM ((uint8_t*)GUEST_BASE)
+// Guest address == offset from MEM. Horizon can't map at a fixed address, so the base is
+// chosen at startup (switch_sys.cpp: 0x80000000..0x94010000 of a reservation).
+#ifdef GEN_CONST_BASE
+// Generated code (gen/*.cpp, see CMakeLists.txt) sees the base as const. Every guest store goes
+// through uint8_t* (aliases everything), so with a plain global GCC reloads g_mem_base after each
+// store; const lets it keep the base in a register (measured: -3..4% instructions, -15..19% loads).
+// Not strictly valid C++ (the definition in switch_sys.cpp is not const): it is only correct because
+// the base is written once, before any generated code runs, and because there is no LTO. Never build
+// with -flto while this is on.
+extern uint8_t* const g_mem_base;
+#else
+extern uint8_t* g_mem_base;
+#endif
+#define MEM g_mem_base
 
 // ---------------- memory ----------------
 uint32_t mmio_read(uint32_t a, int size);
@@ -32,32 +43,91 @@ static inline bool is_mmio(uint32_t a) { return (a & 0xFE000000u) == 0xCC000000u
 static inline uint32_t xl(uint32_t a) {
     // 0xC0000000-0xDFFFFFFF are uncached mirrors of 0x80000000-0x9FFFFFFF
     if ((a & 0xE0000000u) == 0xC0000000u) return a - 0x40000000u;
+    // only 0x80000000..0x94010000 is reserved on the Switch: locked cache 0xE0000000 -> 0x94000000
+    if ((a & 0xFFFF0000u) == 0xE0000000u) return a - 0x4C000000u;
     return a;
 }
-static inline uint8_t R8(uint32_t a) { if (is_mmio(a)) return (uint8_t)mmio_read(a, 1); return MEM[xl(a)]; }
-static inline uint16_t R16(uint32_t a) { if (is_mmio(a)) return (uint16_t)mmio_read(a, 2); uint16_t v; memcpy(&v, MEM + xl(a), 2); return __builtin_bswap16(v); }
-static inline uint32_t R32(uint32_t a) { if (is_mmio(a)) return mmio_read(a, 4); uint32_t v; memcpy(&v, MEM + xl(a), 4); return __builtin_bswap32(v); }
-static inline uint64_t R64(uint32_t a) { uint64_t v; memcpy(&v, MEM + xl(a), 8); return __builtin_bswap64(v); }
-static inline void W8(uint32_t a, uint8_t v) { if (is_mmio(a)) { mmio_write(a, v, 1); return; } MEM[xl(a)] = v; }
-static inline void W16(uint32_t a, uint16_t v) { if (is_mmio(a)) { mmio_write(a, v, 2); return; } v = __builtin_bswap16(v); memcpy(MEM + xl(a), &v, 2); }
-static inline void W32(uint32_t a, uint32_t v) { if (is_mmio(a)) { mmio_write(a, v, 4); return; } v = __builtin_bswap32(v); memcpy(MEM + xl(a), &v, 4); }
-static inline void W64(uint32_t a, uint64_t v) { v = __builtin_bswap64(v); memcpy(MEM + xl(a), &v, 8); }
+// Every special region (uncached mirror 0xC0000000, hardware registers 0xCC000000, locked cache
+// 0xE0000000) is at or above 0xC0000000; MEM1/MEM2 (0x80000000/0x90000000) are below it. So the
+// inlined fast path is one compare, and the rest goes to an out-of-line slow path (runtime.cpp)
+// that does exactly what the inline code did before (mmio, mirror/locked-cache translation).
+#define GUEST_SLOW(a) __builtin_expect((a) >= 0xC0000000u, 0)
+uint32_t mem_read_slow(uint32_t a, int size);
+uint64_t mem_read64_slow(uint32_t a);
+void mem_write_slow(uint32_t a, uint32_t v, int size);
+void mem_write64_slow(uint32_t a, uint64_t v);
+static inline uint8_t R8(uint32_t a) { if (GUEST_SLOW(a)) return (uint8_t)mem_read_slow(a, 1); return MEM[a]; }
+static inline uint16_t R16(uint32_t a) { if (GUEST_SLOW(a)) return (uint16_t)mem_read_slow(a, 2); uint16_t v; memcpy(&v, MEM + a, 2); return __builtin_bswap16(v); }
+static inline uint32_t R32(uint32_t a) { if (GUEST_SLOW(a)) return mem_read_slow(a, 4); uint32_t v; memcpy(&v, MEM + a, 4); return __builtin_bswap32(v); }
+static inline uint64_t R64(uint32_t a) { if (GUEST_SLOW(a)) return mem_read64_slow(a); uint64_t v; memcpy(&v, MEM + a, 8); return __builtin_bswap64(v); }
+static inline void W8(uint32_t a, uint8_t v) { if (GUEST_SLOW(a)) { mem_write_slow(a, v, 1); return; } MEM[a] = v; }
+static inline void W16(uint32_t a, uint16_t v) { if (GUEST_SLOW(a)) { mem_write_slow(a, v, 2); return; } v = __builtin_bswap16(v); memcpy(MEM + a, &v, 2); }
+static inline void W32(uint32_t a, uint32_t v) { if (GUEST_SLOW(a)) { mem_write_slow(a, v, 4); return; } v = __builtin_bswap32(v); memcpy(MEM + a, &v, 4); }
+static inline void W64(uint32_t a, uint64_t v) { if (GUEST_SLOW(a)) { mem_write64_slow(a, v); return; } v = __builtin_bswap64(v); memcpy(MEM + a, &v, 8); }
+// Stack (r1-relative) accesses, emitted by recomp.py: the stack is plain RAM, so no address check.
+// (A stack pointer into a mirror/register range would fault on the unmapped host address.)
+static inline uint8_t R8S(uint32_t a) { return MEM[a]; }
+static inline uint16_t R16S(uint32_t a) { uint16_t v; memcpy(&v, MEM + a, 2); return __builtin_bswap16(v); }
+static inline uint32_t R32S(uint32_t a) { uint32_t v; memcpy(&v, MEM + a, 4); return __builtin_bswap32(v); }
+static inline uint64_t R64S(uint32_t a) { uint64_t v; memcpy(&v, MEM + a, 8); return __builtin_bswap64(v); }
+static inline void W8S(uint32_t a, uint8_t v) { MEM[a] = v; }
+static inline void W16S(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy(MEM + a, &v, 2); }
+static inline void W32S(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(MEM + a, &v, 4); }
+static inline void W64S(uint32_t a, uint64_t v) { v = __builtin_bswap64(v); memcpy(MEM + a, &v, 8); }
 
 static inline float u2f(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 static inline uint32_t f2u(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static inline double u2d(uint64_t u) { double d; memcpy(&d, &u, 8); return d; }
 static inline uint64_t d2u(double d) { uint64_t u; memcpy(&u, &d, 8); return u; }
 static inline double RF32(uint32_t a) { return (double)u2f(R32(a)); }
+static inline double RF32S(uint32_t a) { return (double)u2f(R32S(a)); }
 static inline double RF64(uint32_t a) { return u2d(R64(a)); }
+static inline double RF64S(uint32_t a) { return u2d(R64S(a)); }
 static inline void WF32(uint32_t a, double v) { W32(a, f2u((float)v)); }
+static inline void WF32S(uint32_t a, double v) { W32S(a, f2u((float)v)); }
 static inline void WF64(uint32_t a, double v) { W64(a, d2u(v)); }
+static inline void WF64S(uint32_t a, double v) { W64S(a, d2u(v)); }
 static inline double S(double v) { return (double)(float)v; }   // round to single
 
 // ---------------- CR ----------------
 static inline void setcr(Ctx* c, int fld, uint32_t bits) {
     int sh = 28 - 4 * fld;
     c->cr = (c->cr & ~(0xFu << sh)) | ((bits & 0xF) << sh);
+#ifdef PPC_CR_CHECK
+    c->cr_poison &= ~(0xFu << sh);
+#endif
 }
+// Masked stores (recomp.py + crlive.py): only the bits of the field in m (lt 8, gt 4, eq 2, so 1) that
+// some later instruction can read; m is a constant, so the compiler drops the unused comparisons.
+static inline void setcr_m(Ctx* c, int fld, uint32_t bits, uint32_t m) {
+    int sh = 28 - 4 * fld;
+    c->cr = (c->cr & ~(m << sh)) | ((bits & m) << sh);
+#ifdef PPC_CR_CHECK
+    c->cr_poison &= ~(m << sh);
+#endif
+}
+static inline void cmps_m(Ctx* c, int fld, int32_t a, int32_t b, uint32_t m) {
+    setcr_m(c, fld, (m & 8 ? (a < b) << 3 : 0) | (m & 4 ? (a > b) << 2 : 0) | (m & 2 ? (a == b) << 1 : 0) | (m & 1 ? c->xer_so : 0), m);
+}
+static inline void cmpu_m(Ctx* c, int fld, uint32_t a, uint32_t b, uint32_t m) {
+    setcr_m(c, fld, (m & 8 ? (a < b) << 3 : 0) | (m & 4 ? (a > b) << 2 : 0) | (m & 2 ? (a == b) << 1 : 0) | (m & 1 ? c->xer_so : 0), m);
+}
+static inline void cr0_m(Ctx* c, uint32_t v, uint32_t m) { cmps_m(c, 0, (int32_t)v, 0, m); }
+// fcmpu/fcmpo: IEEE comparisons are false when either side is a NaN, so lt/gt/eq need no NaN test, and
+// the unordered bit is computed only when read. FPSCR[FPCC] is not updated: only mffs/mcrfs read it, and
+// in this game only to save/restore FPSCR (__OSSaveFPUContext, PPCMffpscr, ReadFPSCR).
+static inline void fcmp_m(Ctx* c, int fld, double a, double b, uint32_t m) {
+    setcr_m(c, fld, (m & 8 ? (a < b) << 3 : 0) | (m & 4 ? (a > b) << 2 : 0) | (m & 2 ? (a == b) << 1 : 0) |
+                    (m & 1 ? (uint32_t)__builtin_isunordered(a, b) : 0), m);
+}
+#ifdef PPC_CR_CHECK
+void cr_poison_hit(uint32_t pc, int bit);
+static inline void cr_poison(Ctx* c, int fld, uint32_t m) { c->cr_poison |= m << (28 - 4 * fld); }
+static inline int crb_chk(Ctx* c, uint32_t pc, int bit) {
+    if ((c->cr_poison >> (31 - bit)) & 1) cr_poison_hit(pc, bit);
+    return (c->cr >> (31 - bit)) & 1;
+}
+#endif
 static inline void cmps(Ctx* c, int fld, int32_t a, int32_t b) {
     setcr(c, fld, (a < b ? 8 : a > b ? 4 : 2) | c->xer_so);
 }
@@ -73,6 +143,9 @@ static inline void fcmp(Ctx* c, int fld, double a, double b) {
 static inline int crb(Ctx* c, int bit) { return (c->cr >> (31 - bit)) & 1; }
 static inline void setcrb(Ctx* c, int bit, int v) {
     if (v) c->cr |= 1u << (31 - bit); else c->cr &= ~(1u << (31 - bit));
+#ifdef PPC_CR_CHECK
+    c->cr_poison &= ~(1u << (31 - bit));
+#endif
 }
 
 // ---------------- integer helpers ----------------
@@ -135,6 +208,15 @@ typedef void (*GuestFn)(Ctx*);
 void dispatch(Ctx* c, uint32_t target);           // indirect call
 GuestFn lookup(uint32_t target);
 void trace_call(uint32_t addr);
+// Function-entry record for crash reports (last 64 calls). Inline: it runs on every entry of the
+// ~3,200 named guest functions. Build with -DGUEST_TRACE for the TRACE=1 call log (out-of-line).
+extern uint32_t g_call_ring[64];
+extern unsigned g_call_ring_i;
+#ifdef GUEST_TRACE
+#define TRACE_CALL(a) trace_call(a)
+#else
+#define TRACE_CALL(a) (g_call_ring[g_call_ring_i++ & 63] = (a))
+#endif
 void stub_log(uint32_t addr);
 #include <atomic>
 extern std::atomic<int> g_irq_pending;

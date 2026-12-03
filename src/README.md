@@ -17,15 +17,15 @@ IOS and the DSP are replaced by host code; the game, NW4R and most of the SDK ru
   - `hle_rom.cpp` - IPL ROM font reads
   - `hle_dev.cpp` - 60 Hz retrace, decrementer (OSAlarm)
   - `hle_audio.cpp`, `ax_dsp.cpp` - AI DMA timing + AX DSP microcode replacement (voice mixer)
-  - `hle_input.cpp` - Wii Remote (KPAD/WPAD) from keyboard/gamepad or an AUTOPRESS script
-  - `gx_fifo.cpp` - GX command processor; `gx_render.cpp` - OpenGL 3.3 backend;
-    `gx_shader.cpp` - TEV -> GLSL; `gx_tex.cpp` - texture decoding
-  - `gl_platform_sdl.cpp` - window/audio/input (Windows); `gl_platform_egl.cpp` - headless (Linux)
+  - `hle_input.cpp` - Wii Remote (KPAD/WPAD) from keyboard/gamepad or AUTOPRESS script
+  - `gx_fifo.cpp` - GX command processor; `gx_render.cpp` - OpenGL 3.3 backend (CPU vertex
+    transform/lighting/texgen, EFB as FBO, EFB copies); `gx_shader.cpp` - TEV -> GLSL; `gx_tex.cpp` - texture decoding
+  - `gl_platform_switch.cpp` - Switch window/audio/input (libnx, mesa EGL, SDL2 audio); `switch_sys.cpp` - clocks, exit, crash handler
+  - `hle_sc.cpp` - system config (language/region) answered from contrarebirth.ini and the title ID
 
-Build steps are in the top-level README.
-
-## Debug environment variables (Linux build)
-
-`TIMEOUT` (seconds), `SHOT_EVERY` / `SHOT_DIR` (screenshots), `VI_HZ` (retrace rate),
-`AUTOPRESS="A@900-906,PLUS@1300-1306"` (scripted buttons by retrace count), `TRACE`, `ES_LOG`,
-`FS_LOG`, `FRAMELOG`, `FRAMEDUMP=<frame>`, `MMIO_LOG`, `TDEBUG`.
+## Build
+    python3 recomp.py ../game/main.dol ../config/symbols.txt gen 300
+    # Switch .nro (devkitA64 + libnx; see the top-level README for the Docker command):
+    cmake -S . -B build-nx -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake
+    cmake --build build-nx            # -> build-nx/contrarebirth.nro
+    # runtime/*.cpp is globbed: re-run the first cmake line after adding a source file.
