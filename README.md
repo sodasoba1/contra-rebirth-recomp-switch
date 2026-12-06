@@ -58,7 +58,7 @@ New in this fork:
 
 ### Runtime and renderer changes
 
-- **`GXDrawDone` HLE** (`src/runtime/hle_gx.cpp`): the game can run up to `gpu_frames_ahead` frames (ini, default 1)
+- **`GXDrawDone` HLE** (`src/runtime/hle_gx.cpp`): the game can run up to `gpu_frames_ahead` frames (ini/menu, default 2)
   ahead of the GX thread instead of waiting for it every frame.
 - **GL submission:** a shadow of the GL state so each batch only sends the calls that change something, ring
   buffers for vertex and index data (persistent, coherent mappings with the GL thread on), and a four-lane
@@ -178,7 +178,7 @@ Everything is in both menus and in `contrarebirth.ini`.
   off (1020 MHz) stage 1A holds 59.3-59.7 fps. Later stages and bosses are not tested yet.
 - Quitting ends the process, so you return to the HOME menu rather than the homebrew menu.
 - `language` in `contrarebirth.ini` sets the console language the game sees (-1 = auto). `wide_view` (a widescreen
-  hack) and `gpu_frames_ahead` are ini only.
+  hack) is ini only.
 
 ## Building
 
