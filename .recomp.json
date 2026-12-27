@@ -10,7 +10,10 @@
   "approach": "Static recompilation of the WiiWare game to C++, with an OpenGL renderer; Switch port of darkuni/contra-rebirth-recomp",
   "original": {
     "region": "USA",
-    "serial": "WKTE"
+    "serial": "WKTE",
+    "files": [
+      { "name": "main.dol", "sha1": "825fb4ec04335500ca9e172d05b2e593c5ab7dc9" }
+    ]
   },
   "links": [
     {
@@ -18,5 +21,9 @@
       "url": "https://github.com/darkuni/contra-rebirth-recomp"
     }
   ],
+  "maintainers": [
+    { "name": "sodasoba1", "link": "https://github.com/sodasoba1" }
+  ],
+  "help": ["Testing later stages and bosses on a Switch"],
   "notes": "Ready-made Switch homebrew (.nro). You need your own copy of the game. Stage 1 runs at about 60 fps on hardware; later stages and bosses are not tested yet."
 }
