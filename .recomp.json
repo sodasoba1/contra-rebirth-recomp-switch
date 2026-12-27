@@ -1,0 +1,21 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Contra ReBirth",
+  "system": "Wii",
+  "type": "recomp",
+  "project": "Contra RBnx",
+  "status": "released",
+  "targets": ["Switch"],
+  "approach": "Static recompilation of the WiiWare game to C++, with an OpenGL renderer; Switch port of darkuni/contra-rebirth-recomp",
+  "original": {
+    "region": "USA",
+    "serial": "WKTE"
+  },
+  "links": [
+    {
+      "label": "Original Windows project by darkuni",
+      "url": "https://github.com/darkuni/contra-rebirth-recomp"
+    }
+  ],
+  "notes": "Ready-made Switch homebrew (.nro). You need your own Contra ReBirth WAD, which is unpacked on first start. Stage 1 runs at about 60 fps on hardware; later stages and bosses are not tested yet."
+}
