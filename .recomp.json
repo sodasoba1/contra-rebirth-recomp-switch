@@ -1,6 +1,7 @@
 {
   "$schema": "https://recomp.fyi/schema/v1.json",
   "game": "Contra ReBirth",
+  "wikidata": "Q2088538",
   "system": "Wii",
   "type": "recomp",
   "project": "Contra RBnx",
@@ -17,5 +18,5 @@
       "url": "https://github.com/darkuni/contra-rebirth-recomp"
     }
   ],
-  "notes": "Ready-made Switch homebrew (.nro). You need your own Contra ReBirth WAD, which is unpacked on first start. Stage 1 runs at about 60 fps on hardware; later stages and bosses are not tested yet."
+  "notes": "Ready-made Switch homebrew (.nro). You need your own copy of the game. Stage 1 runs at about 60 fps on hardware; later stages and bosses are not tested yet."
 }
